@@ -1,6 +1,7 @@
-import { StrictMode } from 'react'
+import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router'
+import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router'
+import { AuthPage, AccountMenu } from './Auth'
 import { ArrowLeftRight, LayoutDashboard, ReceiptText, Split, Users } from 'lucide-react'
 import { Dashboard, Groups, Expenses, Settlements } from './pages'
 import './index.css'
@@ -13,6 +14,45 @@ const routes = [
 ]
 
 function App() {
+  const [auth, setAuth] = useState(null)
+  const [failed, setFailed] = useState(false)
+  const { pathname } = useLocation()
+
+  useEffect(() => {
+    let active = true
+    let subscription
+    import('./services/supabase').then(({ supabase }) => {
+      if (!active) return
+      if (!supabase) return setFailed(true)
+      // Wait for INITIAL_SESSION before deciding whether to redirect.
+      subscription = supabase.auth.onAuthStateChange((_, session) => {
+        if (active) setAuth({ client: supabase.auth, user: session?.user })
+      }).data.subscription
+    }).catch(() => {
+      if (active) setFailed(true)
+    })
+    return () => {
+      active = false
+      subscription?.unsubscribe()
+    }
+  }, [])
+
+  if (failed) return <p role="alert" className="wrap py-12">
+    Sign-in is unavailable. Check your connection and Supabase settings, then reload.
+  </p>
+  if (!auth) return <p role="status" className="wrap py-12">Checking sign-in…</p>
+  if (!auth.user) return <Routes>
+    <Route path="/login" element={<AuthPage key="login" client={auth.client}/>}/>
+    <Route path="/signup" element={<AuthPage key="signup" client={auth.client} signup/>}/>
+    <Route path="*" element={<Navigate to="/login" state={{ from: pathname }} replace/>}/>
+  </Routes>
+
+  return <DashboardLayout client={auth.client} email={auth.user.email}/>
+}
+
+function DashboardLayout({ client, email }) {
+  const { state } = useLocation()
+  const destination = routes.some(([path]) => path === state?.from) ? state.from : '/'
   return <>
     <header className="bg-white border-b border-slate-200">
       <div className="wrap flex flex-wrap items-center justify-between">
@@ -22,10 +62,11 @@ function App() {
             <div className="text-xs font-medium text-emerald-800">IITR Hostel Edition</div>
           </div>
         </div>
-        <nav className="flex w-full justify-between md:w-auto md:gap-5">
+        <nav className="order-last flex w-full justify-between lg:order-none lg:w-auto lg:gap-5">
           {routes.map(([path, label, Icon]) =>
             <NavLink key={path} to={path}><Icon size={17}/>{label}</NavLink>)}
         </nav>
+        <AccountMenu client={client} email={email}/>
       </div>
     </header>
     <main className="wrap py-6 md:py-10">
@@ -38,7 +79,7 @@ function App() {
             </div>
             <Page/>
           </>}/>)}
-        <Route path="*" element={<Navigate to="/" replace/>}/>
+        <Route path="*" element={<Navigate to={destination} replace/>}/>
       </Routes>
     </main>
   </>

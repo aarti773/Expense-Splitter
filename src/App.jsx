@@ -1,3 +1,4 @@
+import { Logout } from './auth/AuthGate'
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -91,7 +92,7 @@ function Guide() {
           </button>
         </div>
         <p className="my-4">
-          This is a preview. You can explore the sections, but adding or saving
+          You can explore the sections, but adding or saving group or expense
           data isn’t available yet.
         </p>
         <ol className="list-decimal space-y-3 pl-5 text-sm leading-6">
@@ -121,7 +122,7 @@ function Header({ current }) {
         </a>
         <nav
           aria-label="Main"
-          className="flex max-lg:order-last max-lg:w-full lg:gap-1"
+          className="flex max-xl:order-last max-xl:w-full xl:gap-1"
         >
           {pages.map(({ id, name, icon: Icon }) => (
             <a
@@ -135,7 +136,10 @@ function Header({ current }) {
             </a>
           ))}
         </nav>
-        <Guide />
+        <div className="flex items-center gap-1">
+          <Guide />
+          <Logout />
+        </div>
       </div>
     </header>
   )

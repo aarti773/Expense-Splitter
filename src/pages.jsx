@@ -1,13 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowRight, BedDouble, Bike, Coffee, Pizza, Printer, TentTree, Utensils } from 'lucide-react'
+import { ArrowRight, Bike, Pizza, Printer, Users, Utensils } from 'lucide-react'
 import Campus from './Campus'
-
-const groups = [
-  ['Sarojini Bhawan', '4 roommates', BedDouble],
-  ['Canteen crew', '6 friends', Coffee],
-  ['Rishikesh weekend', '5 travellers', TentTree],
-]
 
 const expenses = [
   ['Midnight Maggi', 'Canteen crew', 'Aarti', '₹180', Utensils],
@@ -31,7 +25,7 @@ function Panel({ title, to, children }) {
 function Row({ icon: Icon, title, detail, children }) {
   return <li className="flex items-center gap-3 py-4 last:pb-1">
     <span className="tile"><Icon size={20}/></span>
-    <div className="flex-1">
+    <div className="min-w-0 flex-1 wrap-anywhere">
       <h3 className="font-semibold text-sm sm:text-base">{title}</h3>
       <p className="text-sm text-slate-600">{detail}</p>
     </div>
@@ -39,11 +33,89 @@ function Row({ icon: Icon, title, detail, children }) {
   </li>
 }
 
-export function Groups({ preview = false }) {
-  return <Panel title="Hostel & trip groups" to={preview && '/groups'}>
-    {groups.map(([name, members, icon]) =>
-      <Row key={name} title={name} icon={icon} detail={members}/>)}
-  </Panel>
+function CreateGroup({ supabase, onCreated }) {
+  const [name, setName] = useState('')
+  const [status, setStatus] = useState('')
+  const saving = status === 'saving'
+
+  async function submit(event) {
+    event.preventDefault()
+    if (saving || !name.trim()) return
+    setStatus('saving')
+    try {
+      // The database sets the owner and adds them to group_members.
+      const { error } = await supabase.from('groups').insert({ name: name.trim() })
+      if (error) throw error
+      setName('')
+      setStatus('saved')
+      onCreated()
+    } catch {
+      setStatus('error')
+    }
+  }
+
+  return <form onSubmit={submit} className="mb-6 rounded-2xl bg-emerald-950 p-5 text-white sm:p-6">
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+      <label className="flex-1 font-semibold">Group name
+        <input className="auth-input bg-white font-normal text-emerald-950" required maxLength={100}
+          placeholder="e.g. Sarojini Bhawan roommates" value={name} disabled={saving}
+          onChange={event => { setName(event.target.value); setStatus('') }}/>
+      </label>
+      <button disabled={saving || !name.trim()}
+        className="rounded-xl bg-emerald-200 px-5 py-2.5 font-semibold text-emerald-950 hover:bg-emerald-100 disabled:opacity-60">
+        {saving ? 'Creating…' : 'Create group'}
+      </button>
+    </div>
+    {status === 'saved' && <p role="status" className="mt-3">Group created. You’re the first member.</p>}
+    {status === 'error' && <p role="alert" className="mt-3">Couldn’t confirm creation. Refresh the list before trying again.</p>}
+  </form>
+}
+
+export function Groups({ supabase, preview = false }) {
+  const [groups, setGroups] = useState([])
+  const [status, setStatus] = useState('loading')
+  const [revision, setRevision] = useState(0)
+  const refresh = () => setRevision(value => value + 1)
+
+  useEffect(() => {
+    let active = true
+    async function load() {
+      setStatus('loading')
+      try {
+        const query = supabase.from('groups').select('id, name, group_members(count)')
+          .order('created_at', { ascending: false })
+        const { data, error } = await (preview ? query.limit(3) : query)
+        if (error) throw error
+        if (active) {
+          setGroups(data)
+          setStatus('ready')
+        }
+      } catch {
+        if (active) setStatus('error')
+      }
+    }
+    load()
+    return () => { active = false }
+  }, [supabase, preview, revision])
+
+  return <>
+    {!preview && <CreateGroup supabase={supabase} onCreated={refresh}/>}
+    <Panel title="Your groups" to={preview && '/groups'}>
+      {status === 'loading' && <li role="status">Loading groups…</li>}
+      {status === 'error' && <li role="alert">Couldn’t load groups.{' '}
+        <button className="underline" onClick={refresh}>Try again</button>
+      </li>}
+      {status === 'ready' && !groups.length && <li className="py-4 text-slate-600">
+        {preview ? <Link className="underline" to="/groups">Create your first group</Link>
+          : 'Create a group above for your room, mess table or next trip.'}
+      </li>}
+      {status === 'ready' && groups.map(group => {
+        const count = group.group_members[0].count
+        return <Row key={group.id} title={group.name} icon={Users}
+          detail={count === 1 ? '1 member' : count + ' members'}/>
+      })}
+    </Panel>
+  </>
 }
 
 export function Expenses({ preview = false }) {
@@ -54,7 +126,7 @@ export function Expenses({ preview = false }) {
       <select className="ml-3 p-2 rounded-lg bg-white border border-slate-300"
         value={group} onChange={event => setGroup(event.target.value)}>
         <option value="">All groups</option>
-        {groups.map(([name]) => <option key={name}>{name}</option>)}
+        {[...new Set(expenses.map(row => row[1]))].map(name => <option key={name}>{name}</option>)}
       </select>
     </label>}
     <Panel title={preview ? 'Recent expenses' : 'Expense history'} to={preview && '/expenses'}>
@@ -73,7 +145,7 @@ export function Settlements() {
   </Panel>
 }
 
-export function Dashboard({ name }) {
+export function Dashboard({ name, supabase }) {
   return <>
     <section className="relative overflow-hidden rounded-3xl bg-emerald-950 text-white mb-6">
       <Campus/>
@@ -90,7 +162,7 @@ export function Dashboard({ name }) {
     </section>
     <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
       <Expenses preview/>
-      <Groups preview/>
+      <Groups preview supabase={supabase}/>
     </div>
   </>
 }

@@ -29,7 +29,9 @@ test('hostel schema, relationships and group access', async t => {
   assert.equal((await rows('select * from profiles')).length, 3)
 
   await signIn(owner)
+  await assert.rejects(rows("insert into groups(name) values ('   ')"), { code: '23514' })
   const [{ id: group }] = await rows("insert into groups(name) values ('Mess') returning id")
+  assert.deepEqual(await rows('select name, owner_id from groups'), [{ name: 'Mess', owner_id: owner }])
   assert.equal((await rows('select user_id from group_members'))[0].user_id, owner)
   await db.exec("update profiles set display_name = 'Roommate'")
   await db.exec(`reset role; insert into group_members(group_id,user_id) values ('${group}','${member}')`)

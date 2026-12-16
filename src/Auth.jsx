@@ -77,7 +77,7 @@ export function AuthPage({ client, signup = false }) {
   </main>
 }
 
-export function AccountMenu({ client, email }) {
+export function AccountMenu({ client, email, name }) {
   const menu = useRef(null)
   const trigger = useRef(null)
   const [open, setOpen] = useState(false)
@@ -120,13 +120,18 @@ export function AccountMenu({ client, email }) {
       onClick={() => setOpen(!open)}
       className="flex cursor-pointer items-center gap-1 rounded-full p-1 hover:bg-emerald-50">
       <span className="grid size-10 place-items-center rounded-full bg-emerald-800 font-bold text-white">
-        {email?.charAt(0).toUpperCase() || '?'}
+        {Array.from(name || email || '?')[0].toUpperCase()}
       </span>
       <ChevronDown size={16} className={open ? 'rotate-180' : ''}/>
     </button>
     {open && <div className="absolute right-0 z-20 mt-2 w-72 max-w-[92vw] rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-lg">
       <p className="text-xs text-slate-600">Signed in as</p>
+      {name && <p className="font-bold wrap-anywhere">{name}</p>}
       <p className="mt-1 mb-3 font-semibold wrap-anywhere">{email || 'Email unavailable'}</p>
+      <Link to="/profile" onClick={() => setOpen(false)}
+        className="mb-2 block rounded-lg p-3 font-semibold text-emerald-800 hover:bg-emerald-50">
+        Edit profile
+      </Link>
       <button onClick={logout} disabled={busy}
         className="flex w-full cursor-pointer items-center gap-2 rounded-lg bg-emerald-50 p-3 font-semibold hover:bg-emerald-100">
         <LogOut size={18}/>{busy ? 'Logging out…' : 'Log out'}

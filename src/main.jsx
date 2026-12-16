@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router'
 import { AuthPage, AccountMenu } from './Auth'
+import { Profile, useProfile } from './Profile'
 import { ArrowLeftRight, LayoutDashboard, ReceiptText, Split, Users } from 'lucide-react'
 import { Dashboard, Groups, Expenses, Settlements } from './pages'
 import './index.css'
@@ -26,7 +27,7 @@ function App() {
       if (!supabase) return setFailed(true)
       // Wait for INITIAL_SESSION before deciding whether to redirect.
       subscription = supabase.auth.onAuthStateChange((_, session) => {
-        if (active) setAuth({ client: supabase.auth, user: session?.user })
+        if (active) setAuth({ client: supabase.auth, supabase, user: session?.user })
       }).data.subscription
     }).catch(() => {
       if (active) setFailed(true)
@@ -47,12 +48,13 @@ function App() {
     <Route path="*" element={<Navigate to="/login" state={{ from: pathname }} replace/>}/>
   </Routes>
 
-  return <DashboardLayout client={auth.client} email={auth.user.email}/>
+  return <DashboardLayout key={auth.user.id} supabase={auth.supabase} user={auth.user}/>
 }
 
-function DashboardLayout({ client, email }) {
+function DashboardLayout({ supabase, user }) {
+  const profile = useProfile(supabase, user.id)
   const { state } = useLocation()
-  const destination = routes.some(([path]) => path === state?.from) ? state.from : '/'
+  const destination = state?.from === '/profile' || routes.some(([path]) => path === state?.from) ? state.from : '/'
   return <>
     <header className="bg-white border-b border-slate-200">
       <div className="wrap flex flex-wrap items-center justify-between">
@@ -66,18 +68,19 @@ function DashboardLayout({ client, email }) {
           {routes.map(([path, label, Icon]) =>
             <NavLink key={path} to={path}><Icon size={17}/>{label}</NavLink>)}
         </nav>
-        <AccountMenu client={client} email={email}/>
+        <AccountMenu client={supabase.auth} email={user.email} name={profile.name}/>
       </div>
     </header>
     <main className="wrap py-6 md:py-10">
       <Routes>
+        <Route path="/profile" element={<Profile profile={profile} email={user.email}/>}/>
         {routes.map(([path, label, , Page]) =>
           <Route key={path} path={path} element={<>
             <div className="flex items-center justify-between mb-5">
               <h1 className="text-2xl md:text-3xl font-bold tracking-tight">{label}</h1>
               <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">Sample data</span>
             </div>
-            <Page/>
+            <Page name={profile.name}/>
           </>}/>)}
         <Route path="*" element={<Navigate to={destination} replace/>}/>
       </Routes>

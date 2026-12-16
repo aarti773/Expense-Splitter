@@ -73,13 +73,15 @@ export function Settlements() {
   </Panel>
 }
 
-export function Dashboard() {
+export function Dashboard({ name }) {
   return <>
     <section className="relative overflow-hidden rounded-3xl bg-emerald-950 text-white mb-6">
       <Campus/>
       <div className="relative p-6 sm:p-9 pb-32 sm:pb-9">
         <p className="text-xs font-bold tracking-widest text-emerald-200">IIT ROORKEE · DECEMBER</p>
-        <h2 className="text-3xl font-bold mt-3 mb-6 tracking-tight">Your month on campus</h2>
+        <h2 className="text-3xl font-bold mt-3 mb-6 tracking-tight wrap-anywhere sm:max-w-[55%]">
+          {name ? `Welcome, ${name}!` : 'Your month on campus'}
+        </h2>
         <div className="flex gap-10 text-sm text-emerald-100">
           <div>You owe<strong className="block text-2xl text-amber-200">₹320</strong></div>
           <div>You're owed<strong className="block text-2xl text-emerald-200">₹560</strong></div>

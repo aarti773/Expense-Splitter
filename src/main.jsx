@@ -82,7 +82,7 @@ function DashboardLayout({ supabase, user }) {
                 {path === '/' ? 'Sample balances & expenses' : 'Sample data'}
               </span>}
             </div>
-            <Page name={profile.name} supabase={supabase}/>
+            <Page name={profile.name} supabase={supabase} userId={user.id}/>
           </>}/>)}
         <Route path="*" element={<Navigate to={destination} replace/>}/>
       </Routes>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, Bike, Pizza, Printer, Users, Utensils } from 'lucide-react'
 import Campus from './Campus'
+import { JoinGroup, MemberList } from './Members'
 
 const expenses = [
   ['Midnight Maggi', 'Canteen crew', 'Aarti', '₹180', Utensils],
@@ -71,7 +72,7 @@ function CreateGroup({ supabase, onCreated }) {
   </form>
 }
 
-export function Groups({ supabase, preview = false }) {
+export function Groups({ supabase, userId, preview = false }) {
   const [groups, setGroups] = useState([])
   const [status, setStatus] = useState('loading')
   const [revision, setRevision] = useState(0)
@@ -82,7 +83,9 @@ export function Groups({ supabase, preview = false }) {
     async function load() {
       setStatus('loading')
       try {
-        const query = supabase.from('groups').select('id, name, group_members(count)')
+        const fields = preview ? 'id, name, group_members(count)'
+          : 'id, name, owner_id, group_members(user_id, profiles(display_name))'
+        const query = supabase.from('groups').select(fields)
           .order('created_at', { ascending: false })
         const { data, error } = await (preview ? query.limit(3) : query)
         if (error) throw error
@@ -100,6 +103,7 @@ export function Groups({ supabase, preview = false }) {
 
   return <>
     {!preview && <CreateGroup supabase={supabase} onCreated={refresh}/>}
+    {!preview && <JoinGroup supabase={supabase} refresh={refresh}/>}
     <Panel title="Your groups" to={preview && '/groups'}>
       {status === 'loading' && <li role="status">Loading groups…</li>}
       {status === 'error' && <li role="alert">Couldn’t load groups.{' '}
@@ -110,6 +114,8 @@ export function Groups({ supabase, preview = false }) {
           : 'Create a group above for your room, mess table or next trip.'}
       </li>}
       {status === 'ready' && groups.map(group => {
+        if (!preview) return <MemberList key={group.id} group={group} userId={userId}
+          supabase={supabase} refresh={refresh}/>
         const count = group.group_members[0].count
         return <Row key={group.id} title={group.name} icon={Users}
           detail={count === 1 ? '1 member' : count + ' members'}/>

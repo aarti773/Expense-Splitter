@@ -1,15 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowRight, Bike, Pizza, Printer, Users, Utensils } from 'lucide-react'
+import { ArrowRight, Users } from 'lucide-react'
+import { Expenses } from './Expenses'
 import Campus from './Campus'
 import { JoinGroup, MemberList } from './Members'
-
-const expenses = [
-  ['Midnight Maggi', 'Canteen crew', 'Aarti', '₹180', Utensils],
-  ['Bike rental', 'Rishikesh weekend', 'Kabir', '₹800', Bike],
-  ['Pizza night', 'Sarojini Bhawan', 'Meera', '₹640', Pizza],
-  ['Lab printouts', 'Sarojini Bhawan', 'Aarti', '₹120', Printer],
-]
 
 function Panel({ title, to, children }) {
   return <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
@@ -124,26 +118,6 @@ export function Groups({ supabase, userId, preview = false }) {
   </>
 }
 
-export function Expenses({ preview = false }) {
-  const [group, setGroup] = useState('')
-  const visible = preview ? expenses.slice(0, 3) : expenses.filter(row => !group || row[1] === group)
-  return <>
-    {!preview && <label className="block mb-4 text-sm">Group
-      <select className="ml-3 p-2 rounded-lg bg-white border border-slate-300"
-        value={group} onChange={event => setGroup(event.target.value)}>
-        <option value="">All groups</option>
-        {[...new Set(expenses.map(row => row[1]))].map(name => <option key={name}>{name}</option>)}
-      </select>
-    </label>}
-    <Panel title={preview ? 'Recent expenses' : 'Expense history'} to={preview && '/expenses'}>
-      {visible.map(([title, name, payer, amount, icon]) =>
-        <Row key={title} title={title} icon={icon} detail={name + ' · Paid by ' + payer}>
-          <strong>{amount}</strong>
-        </Row>)}
-    </Panel>
-  </>
-}
-
 export function Settlements() {
   return <Panel title="Past payments">
     <Row title="Meera paid Aarti" icon={ArrowRight} detail="Sarojini Bhawan · 8 Dec">₹150</Row>
@@ -151,7 +125,7 @@ export function Settlements() {
   </Panel>
 }
 
-export function Dashboard({ name, supabase }) {
+export function Dashboard({ name, supabase, userId }) {
   return <>
     <section className="relative overflow-hidden rounded-3xl bg-emerald-950 text-white mb-6">
       <Campus/>
@@ -167,7 +141,7 @@ export function Dashboard({ name, supabase }) {
       </div>
     </section>
     <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
-      <Expenses preview/>
+      <Expenses preview supabase={supabase} userId={userId}/>
       <Groups preview supabase={supabase}/>
     </div>
   </>

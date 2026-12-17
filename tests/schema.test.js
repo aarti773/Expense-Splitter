@@ -7,7 +7,7 @@ import { PGlite } from '@electric-sql/pglite'
 test('hostel schema, relationships and group access', async t => {
   const db = new PGlite()
   t.after(() => db.close())
-  const [owner, member, outsider, expense] = Array.from({ length: 4 }, () => randomUUID())
+  const [owner, member, outsider] = Array.from({ length: 3 }, () => randomUUID())
   const rows = async sql => (await db.query(sql)).rows
   const signIn = id => db.exec(`reset role; set role authenticated; set app.user_id = '${id}'`)
 
@@ -26,6 +26,7 @@ test('hostel schema, relationships and group access', async t => {
   const migration = new URL('../supabase/migrations/20261213000100_hostel_schema.sql', import.meta.url)
   await db.exec(await readFile(migration, 'utf8'))
   await db.exec(await readFile(new URL('20261216000100_group_members.sql', migration), 'utf8'))
+  await db.exec(await readFile(new URL('20261217000100_equal_expenses.sql', migration), 'utf8'))
   const [invites] = await rows("select relrowsecurity from pg_class where oid = 'hostel_private.group_invites'::regclass")
   assert.equal(invites.relrowsecurity, true)
   await db.exec(`insert into auth.users values ('${member}'), ('${outsider}')`)
@@ -64,13 +65,17 @@ test('hostel schema, relationships and group access', async t => {
   await join(second)
   await signIn(owner)
   await remove(outsider)
+  const add = (ids, amount = 301, payer = owner) => db.query(
+    "select add_equal_expense($1,'Chai',$2,$3,$4) as id", [group, amount, payer, ids])
+  await assert.rejects(add([]), /distinct participants/)
+  await assert.rejects(add([member, member]), /distinct participants/)
+  await assert.rejects(add([owner, outsider]), /current group members/)
+  await assert.rejects(add([member], 100, outsider), /current group members/)
+  await assert.rejects(add([owner], 0), { code: '23514' })
+  await add([owner, member])
+  assert.deepEqual(await rows('select user_id, amount_paise::int as amount from splits order by amount desc'),
+    [{ user_id: owner, amount: 151 }, { user_id: member, amount: 150 }])
   await db.exec('reset role')
-  await db.exec(`
-    insert into expenses(id,group_id,description,amount_paise,split_type,paid_by,created_by)
-      values ('${expense}','${group}','Chai',301,'equal','${owner}','${owner}');
-    insert into splits(group_id,expense_id,user_id,amount_paise) values
-      ('${group}','${expense}','${owner}',151), ('${group}','${expense}','${member}',150);
-  `)
   const pay = (recipient, amount) => db.exec(`insert into settlements(group_id,payer_id,recipient_id,amount_paise)
     values ('${group}','${member}','${recipient}',${amount})`)
   await pay(owner, 150)
@@ -91,9 +96,11 @@ test('hostel schema, relationships and group access', async t => {
 
   await signIn(outsider)
   assert.deepEqual(await rows('select id from profiles'), [{ id: outsider }])
+  await assert.rejects(add([owner]), /Group membership required/)
   for (const table of Object.keys(counts)) assert.deepEqual(await rows('select * from ' + table), [])
   await assert.rejects(db.exec(`insert into group_members(group_id,user_id) values ('${group}','${outsider}')`), { code: '42501' })
   await db.exec('reset role; set role anon')
+  await assert.rejects(add([owner]), { code: '42501' })
   await assert.rejects(join(code), { code: '42501' })
   await assert.rejects(rows('select * from profiles'), { code: '42501' })
 })

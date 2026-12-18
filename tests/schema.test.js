@@ -3,6 +3,16 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
+import { hundredths, previewSplit } from '../src/splits.js'
+
+test('split preview validates precision and distributes leftover paise', () => {
+  assert.equal(hundredths('12.3'), 1230)
+  for (const bad of ['', '-1', '1.001', '1e3']) assert.equal(hundredths(bad), null)
+  assert.deepEqual(previewSplit(10000, 'equal', [null, null, null]), [3334, 3333, 3333])
+  assert.deepEqual(previewSplit(1, 'percentage', [3333, 3333, 3334]), [0, 0, 1])
+  assert.equal(previewSplit(10000, 'percentage', [9999]), null)
+  assert.equal(previewSplit(10000, 'exact', [9999, null]), null)
+})
 
 test('hostel schema, relationships and group access', async t => {
   const db = new PGlite()
@@ -27,6 +37,7 @@ test('hostel schema, relationships and group access', async t => {
   await db.exec(await readFile(migration, 'utf8'))
   await db.exec(await readFile(new URL('20261216000100_group_members.sql', migration), 'utf8'))
   await db.exec(await readFile(new URL('20261217000100_equal_expenses.sql', migration), 'utf8'))
+  await db.exec(await readFile(new URL('20261218000100_custom_expenses.sql', migration), 'utf8'))
   const [invites] = await rows("select relrowsecurity from pg_class where oid = 'hostel_private.group_invites'::regclass")
   assert.equal(invites.relrowsecurity, true)
   await db.exec(`insert into auth.users values ('${member}'), ('${outsider}')`)
@@ -94,13 +105,34 @@ test('hostel schema, relationships and group access', async t => {
   assert.deepEqual(await rows(`update profiles set display_name='Other' where id='${owner}' returning id`), [])
   await assert.rejects(pay(owner, 10), { code: '42501' })
 
+  const custom = (method, entries, amount = 10001, ids = [owner, member]) => db.query(
+    "select add_custom_expense($1,'Dinner',$2,$3,$4,$5,$6) as id",
+    [group, amount, owner, ids, method, entries])
+  for (const [method, entries] of [
+    ['exact', [10000, 0]], ['percentage', [6000, 4001]], ['exact', [-1, 10002]],
+    ['percentage', [null, 10000]], ['percentage', [10000]], ['other', [10000, 0]],
+  ]) await assert.rejects(custom(method, entries), /Invalid split/)
+  await assert.rejects(custom('exact', [1, 10000], 10001, [owner, outsider]), /current group members/)
+  assert.equal((await rows('select * from expenses')).length, 1)
+  for (const [method, entries] of [
+    ['exact', [7000, 3001]], ['percentage', [5000, 5000]], ['percentage', [3325, 6675]],
+  ]) {
+    const { rows: [{ id }] } = await custom(method, entries)
+    const saved = await rows(`select user_id, amount_paise::int as amount, percentage_bps from splits
+      where expense_id='${id}' order by user_id='${owner}' desc`)
+    assert.deepEqual(saved.map(s => s.amount), previewSplit(10001, method, entries))
+    assert.deepEqual(saved.map(s => s.percentage_bps), method === 'exact' ? [null, null] : entries)
+  }
+
   await signIn(outsider)
   assert.deepEqual(await rows('select id from profiles'), [{ id: outsider }])
   await assert.rejects(add([owner]), /Group membership required/)
+  await assert.rejects(custom('percentage', [6000, 4000]), /Group membership required/)
   for (const table of Object.keys(counts)) assert.deepEqual(await rows('select * from ' + table), [])
   await assert.rejects(db.exec(`insert into group_members(group_id,user_id) values ('${group}','${outsider}')`), { code: '42501' })
   await db.exec('reset role; set role anon')
   await assert.rejects(add([owner]), { code: '42501' })
+  await assert.rejects(custom('percentage', [6000, 4000]), { code: '42501' })
   await assert.rejects(join(code), { code: '42501' })
   await assert.rejects(rows('select * from profiles'), { code: '42501' })
 })

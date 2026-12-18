@@ -1,18 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import { hundredths, previewSplit } from './splits'
 
 function money(paise) {
   return '₹' + Math.floor(paise / 100).toLocaleString('en-IN') + '.' + String(paise % 100).padStart(2, '0')
 }
 
-function parseAmount(value) {
-  if (!/^\d+(\.\d{1,2})?$/.test(value)) return 0
-  const [whole, fraction = ''] = value.split('.')
-  const amount = Number(whole + fraction.padEnd(2, '0'))
-  return Number.isSafeInteger(amount) ? amount : 0
-}
-
 function AddExpense({ group, userId, supabase, refresh }) {
+  const [method, setMethod] = useState('equal')
+  const [inputs, setInputs] = useState({})
   const [title, setTitle] = useState('')
   const [value, setValue] = useState('')
   const [payer, setPayer] = useState(userId)
@@ -21,21 +17,27 @@ function AddExpense({ group, userId, supabase, refresh }) {
   const members = group.group_members
   const participants = members.map(m => m.user_id).filter(id => !excluded.includes(id))
   const n = participants.length
-  const amount = parseAmount(value)
+  const amount = hundredths(value)
+  const entries = participants.map(id => hundredths(inputs[id] ?? ''))
+  const shares = previewSplit(amount, method, entries)
+  const custom = method !== 'equal'
+  const unit = method === 'exact' ? '₹' : '%'
   const busy = status === 'saving'
-  const valid = title.trim() && amount && n
+  const valid = title.trim() && shares
 
   async function submit(event) {
     event.preventDefault()
     if (!valid || busy) return
     setStatus('saving')
     try {
-      const { error } = await supabase.rpc('add_equal_expense', {
+      const { error } = await supabase.rpc(custom ? 'add_custom_expense' : 'add_equal_expense', {
         target_group: group.id, title: title.trim(), total_paise: amount, payer, participants,
+        ...(custom ? { method, entries } : {}),
       })
       if (error) throw error
       setTitle('')
       setValue('')
+      setInputs({})
       setStatus('saved')
       refresh()
     } catch {
@@ -62,17 +64,36 @@ function AddExpense({ group, userId, supabase, refresh }) {
         </select>
       </label>
       <fieldset className="sm:col-span-2">
-        <legend className="font-semibold">Split equally between</legend>
+        <legend className="font-semibold">Split method</legend>
+        <div className="my-3 flex flex-wrap gap-3">
+          {['equal', 'exact', 'percentage'].map(option =>
+            <label key={option} className="flex items-center gap-2 capitalize">
+              <input type="radio" name="method" checked={method === option}
+                onChange={() => { setMethod(option); setInputs({}) }}/>
+              {option}
+            </label>)}
+        </div>
+        {custom && <p className="text-sm text-slate-600">Enter each share in {unit} with up to two decimal places.</p>}
         {members.map(({ user_id: id, label }) => {
           const index = participants.indexOf(id)
-          return <label key={id} className="flex items-center gap-3 py-2">
+          return <div key={id} className="flex flex-wrap items-center gap-3 py-2">
+            <label className="flex min-w-24 flex-1 items-center gap-2">
             <input type="checkbox" className="size-4 accent-emerald-800" checked={index >= 0}
               onChange={e => setExcluded(e.target.checked ? excluded.filter(x => x !== id) : [...excluded, id])}/>
             <span className="flex-1 wrap-anywhere">{label}</span>
-            {index >= 0 && amount > 0 && money(Math.floor(amount / n) + (index < amount % n ? 1 : 0))}
-          </label>
+            </label>
+            {index >= 0 && custom && <label className="flex items-center gap-2">{unit}
+              <input aria-label={label + ' share in ' + unit} required inputMode="decimal"
+                className="w-28 rounded-lg border border-slate-300 p-2" placeholder="0.00"
+                value={inputs[id] ?? ''} onChange={e => setInputs({ ...inputs, [id]: e.target.value })}/>
+            </label>}
+            {index >= 0 && shares && <strong>{money(shares[index])}</strong>}
+          </div>
         })}
         {!n && <p>Select at least one person.</p>}
+        {custom && n > 0 && amount > 0 && !shares && <p role="status" className="text-sm text-amber-900">
+          Fill all selected shares. Total must be {method === 'exact' ? money(amount) : '100%'}.
+        </p>}
       </fieldset>
       <button disabled={!valid || busy} className="rounded-xl bg-emerald-800 p-3 font-semibold text-white disabled:opacity-50">
         {busy ? 'Saving…' : 'Save expense'}
@@ -96,7 +117,7 @@ export function Expenses({ supabase, userId, preview = false }) {
       setFailed(false)
       try {
         const query = supabase.from('expenses')
-          .select('id, group_id, description, paid_by, amount_paise, splits(user_id, amount_paise)')
+          .select('id, group_id, description, paid_by, amount_paise, split_type, splits(user_id, amount_paise, percentage_bps)')
           .order('created_at', { ascending: false })
         if (selected) query.eq('group_id', selected)
         if (preview) query.limit(3)
@@ -146,7 +167,11 @@ export function Expenses({ supabase, userId, preview = false }) {
             <strong>{expense.description} · {money(expense.amount_paise)}</strong>
             <p className="text-sm text-slate-600">{group?.name} · Paid by {label(expense.paid_by)}</p>
           </summary>
-          {expense.splits.map(s => <p className="mt-2 text-sm" key={s.user_id}>{label(s.user_id)} · {money(s.amount_paise)}</p>)}
+          <p className="mt-2 text-sm capitalize">{expense.split_type} split</p>
+          {expense.splits.map(s => <p className="mt-2 text-sm" key={s.user_id}>
+            {label(s.user_id)} · {money(s.amount_paise)}
+            {s.percentage_bps != null && ' (' + s.percentage_bps / 100 + '%)'}
+          </p>)}
         </details>
       })}
     </section>}

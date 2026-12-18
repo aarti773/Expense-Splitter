@@ -38,6 +38,7 @@ test('hostel schema, relationships and group access', async t => {
   await db.exec(await readFile(new URL('20261216000100_group_members.sql', migration), 'utf8'))
   await db.exec(await readFile(new URL('20261217000100_equal_expenses.sql', migration), 'utf8'))
   await db.exec(await readFile(new URL('20261218000100_custom_expenses.sql', migration), 'utf8'))
+  await db.exec(await readFile(new URL('20261218000200_manage_expenses.sql', migration), 'utf8'))
   const [invites] = await rows("select relrowsecurity from pg_class where oid = 'hostel_private.group_invites'::regclass")
   assert.equal(invites.relrowsecurity, true)
   await db.exec(`insert into auth.users values ('${member}'), ('${outsider}')`)
@@ -124,6 +125,32 @@ test('hostel schema, relationships and group access', async t => {
     assert.deepEqual(saved.map(s => s.percentage_bps), method === 'exact' ? [null, null] : entries)
   }
 
+  const original = (await rows("select id, created_at from expenses where description='Chai'"))[0]
+  const edit = (revision, method, entries, ids = [owner, member]) => db.query(
+    "select edit_expense($1,$2,'Tea',501,$3,$4,$5,$6)",
+    [original.id, revision, member, ids, method, entries])
+  const erase = revision => db.query('select delete_expense($1,$2)', [original.id, revision])
+  const shares = () => rows(`select amount_paise::int as amount from splits
+    where expense_id='${original.id}' order by user_id='${owner}' desc`)
+  await assert.rejects(edit(0, 'equal', []), /unavailable/)
+  await assert.rejects(erase(0), /unavailable/)
+  await signIn(owner)
+  await edit(0, 'exact', [400, 101])
+  await assert.rejects(edit(1, 'percentage', [5000, 6000]), /Invalid split/)
+  await assert.rejects(edit(0, 'equal', []), /unavailable/)
+  await assert.rejects(erase(0), /unavailable/)
+  assert.deepEqual(await shares(), [{ amount: 400 }, { amount: 101 }])
+  await edit(1, 'percentage', [6000, 4000])
+  assert.deepEqual(await shares(), [{ amount: 301 }, { amount: 200 }])
+  await edit(2, 'equal', [], [member])
+  assert.deepEqual(await shares(), [{ amount: 501 }])
+  assert.deepEqual(await rows("select id, created_at from expenses where description='Tea'"), [original])
+  assert.equal((await rows('select id from expenses')).length, 4)
+  await erase(3)
+  assert.deepEqual(await shares(), [])
+  assert.equal((await rows('select id from expenses')).length, 3)
+  assert.equal((await rows('select * from splits')).length, 6)
+
   await signIn(outsider)
   assert.deepEqual(await rows('select id from profiles'), [{ id: outsider }])
   await assert.rejects(add([owner]), /Group membership required/)
@@ -131,6 +158,8 @@ test('hostel schema, relationships and group access', async t => {
   for (const table of Object.keys(counts)) assert.deepEqual(await rows('select * from ' + table), [])
   await assert.rejects(db.exec(`insert into group_members(group_id,user_id) values ('${group}','${outsider}')`), { code: '42501' })
   await db.exec('reset role; set role anon')
+  await assert.rejects(erase(0), { code: '42501' })
+  await assert.rejects(edit(0, 'equal', []), { code: '42501' })
   await assert.rejects(add([owner]), { code: '42501' })
   await assert.rejects(custom('percentage', [6000, 4000]), { code: '42501' })
   await assert.rejects(join(code), { code: '42501' })
